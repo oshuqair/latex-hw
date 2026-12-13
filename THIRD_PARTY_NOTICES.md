@@ -8,6 +8,7 @@ with its license. Full license texts are in `LICENSES/`.
 |---|---|---|---|
 | Caveat (Copyright 2014 The Caveat Project Authors) and Caveat Math, the derived font with the added math symbols and Greek letters | `fonts/caveat-math/` (TTF and Tegaki stroke data), `tools/caveat-math/Caveat-GF-Regular.ttf` (build source, repo only) | SIL OFL 1.1 | `LICENSES/OFL-Caveat-Math.txt`, `fonts/caveat-math/OFL.txt` |
 | Amiri (Copyright 2010-2022 The Amiri Project Authors) | `fonts/amiri/` (full TTF, the subset `amiri-8c2d3b63.ttf`, Tegaki stroke data) | SIL OFL 1.1 | `LICENSES/OFL-Amiri.txt`, `fonts/amiri/OFL.txt` |
+| Libertinus (Copyright 2012-2024 The Libertinus Project Authors), Math and Serif, used for `style: 'print'` | `fonts/libertinus/` (OTF, unmodified) | SIL OFL 1.1 | `LICENSES/OFL-Libertinus.txt`, `fonts/libertinus/OFL.txt` |
 | Tegaki (Copyright (c) 2026 Gokhan Kurt), https://github.com/gkurt/tegaki | Not vendored. Its generator produced the stroke bundles in `fonts/`; `src/arabic.js` is modelled on its harfbuzz shaper | MIT | `LICENSES/MIT-Tegaki.txt` |
 | MathJax `mathjax-full` 3.2.2 (Copyright The MathJax Consortium) | npm dependency; bundled into `dist/latex-hw.browser.js` | Apache-2.0 | `LICENSES/Apache-2.0-MathJax.txt` |
 | `mhchemparser` 4.2.1 (Martin Hensel), a MathJax dependency | bundled into `dist/latex-hw.browser.js` | Apache-2.0 | `LICENSES/Apache-2.0-MathJax.txt` |

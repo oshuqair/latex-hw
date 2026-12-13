@@ -195,3 +195,62 @@ export function linePath(pts, fmt) {
   if (pts.length === 1) d += 'l0 0';
   return { d, samples: pts };
 }
+
+const PATH_TOKEN = /[A-Za-z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g;
+const PATH_OPS = new Set(['M', 'L', 'H', 'V', 'Q', 'C', 'Z']);
+
+/**
+ * SVG path data as absolute commands: `{ op: 'M'|'L'|'Q'|'C'|'Z', p: [[x,y],...] }`.
+ * Smooth commands and arcs are flattened to line segments. y is whatever the
+ * source path uses (font outlines from harfbuzz are y-up).
+ */
+export function pathCommands(d) {
+  const tokens = String(d || '').match(PATH_TOKEN) || [];
+  const letters = tokens.filter((t) => /[A-Za-z]/.test(t));
+  if (letters.some((c) => !PATH_OPS.has(c.toUpperCase()))) {
+    const cmds = [];
+    for (const sp of parsePath(d, 8)) {
+      sp.points.forEach((p, i) => cmds.push({ op: i ? 'L' : 'M', p: [p] }));
+      if (sp.closed) cmds.push({ op: 'Z', p: [] });
+    }
+    return cmds;
+  }
+  const cmds = [];
+  let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0;
+  const num = () => Number(tokens[i++]);
+  const ax = (v, rel) => (rel ? x + v : v);
+  const ay = (v, rel) => (rel ? y + v : v);
+  while (i < tokens.length) {
+    if (/[A-Za-z]/.test(tokens[i])) cmd = tokens[i++];
+    const rel = cmd === cmd.toLowerCase();
+    const C = cmd.toUpperCase();
+    if (C === 'Z') { cmds.push({ op: 'Z', p: [] }); x = sx; y = sy; continue; }
+    if (i >= tokens.length || /[A-Za-z]/.test(tokens[i])) continue;
+    if (C === 'M') {
+      x = ax(num(), rel); y = ay(num(), rel); sx = x; sy = y;
+      cmds.push({ op: 'M', p: [[x, y]] });
+      cmd = rel ? 'l' : 'L';
+      continue;
+    }
+    if (C === 'L') {
+      x = ax(num(), rel); y = ay(num(), rel);
+      cmds.push({ op: 'L', p: [[x, y]] });
+    } else if (C === 'H') {
+      x = ax(num(), rel);
+      cmds.push({ op: 'L', p: [[x, y]] });
+    } else if (C === 'V') {
+      y = ay(num(), rel);
+      cmds.push({ op: 'L', p: [[x, y]] });
+    } else if (C === 'Q') {
+      const x1 = ax(num(), rel), y1 = ay(num(), rel);
+      x = ax(num(), rel); y = ay(num(), rel);
+      cmds.push({ op: 'Q', p: [[x1, y1], [x, y]] });
+    } else if (C === 'C') {
+      const x1 = ax(num(), rel), y1 = ay(num(), rel);
+      const x2 = ax(num(), rel), y2 = ay(num(), rel);
+      x = ax(num(), rel); y = ay(num(), rel);
+      cmds.push({ op: 'C', p: [[x1, y1], [x2, y2], [x, y]] });
+    }
+  }
+  return cmds;
+}

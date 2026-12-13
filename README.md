@@ -92,7 +92,7 @@ node bin/latex-hw.js --help
 
 (`npm link` or `npx latex-hw …` exposes it as `latex-hw`.) Options: `--dir ltr|rtl`,
 `-j strokes.json`, `--layout elements.json`, `-s/--font-size px`, `--scale`, `--inline`,
-`--color`, `--no-mirror-relations`, `--no-translate`, `--no-auto-wrap`. Warnings go to stderr.
+`--color`, `--print`, `--no-mirror-relations`, `--no-translate`, `--no-auto-wrap`. Warnings go to stderr.
 
 ### API (Node)
 
@@ -124,6 +124,7 @@ are passed in as data.
 | option | default | meaning |
 |---|---|---|
 | `dir` | `'ltr'` | `'rtl'` mirrors the layout (latex-svg rules) and translates operators |
+| `style` | `'hand'` | `'print'` draws filled Libertinus outlines: italic variables, upright operators and digits, Amiri for Arabic. Fraction bars are straight. Radicals and delimiters are shown in full. No stroke timing and nothing to animate. `'hand'` is the Caveat/Amiri pen-stroke SVG |
 | `display` | `true` | display or inline style (`$…$` / `\(...\)` select inline) |
 | `fontSize` / `scale` | `48` / `1` | px per em |
 | `translateOperators` | `true` | rtl: `\sin`→جا, `\log`→لو, `\lim`→نهـــا … (`dictionary.md`) |
@@ -150,7 +151,7 @@ Absolute px, y down, no transforms inside, constant width per stroke, round caps
 numbers. `data-source` is one of `glyph`, `rule`, `radical`, `delimiter`, `arrow`,
 `dots`, `fallback`. For a mirrored rtl relation drawn as its partner, `data-char` is the TeX
 character (`<`) and `data-glyph` the one drawn (`>`). `data-priority="-1"` marks Arabic dots / marks. The JSON `strokes` array
-carries the same fields. Animate it yourself, for example:
+carries the same fields. `style: 'print'` is a second SVG: `data-style="print"`, one filled `<path class="hw-print">` per glyph (Libertinus Math and Libertinus Serif for Latin, Greek, digits and symbols; Amiri for Arabic), fraction bars as rectangles, and `data-total-duration="0"`. Animate the handwriting yourself, for example:
 
 ```js
 for (const p of svg.querySelectorAll('path.hw-stroke')) {
@@ -167,8 +168,9 @@ for (const p of svg.querySelectorAll('path.hw-stroke')) {
 npm run build:browser && npm run demo     # http://localhost:8787/demo/
 ```
 
-Pick an example, load any output SVG, or type LaTeX and render it in the browser; the page
-animates the strokes with `stroke-dashoffset`. The demo is the only place with animation.
+Pick an example, load any output SVG, or type LaTeX and render it in the browser. Handwriting
+animates the strokes with `stroke-dashoffset` (the demo is the only place with animation).
+Printed draws the same expression in Libertinus (Amiri for Arabic) and does not animate.
 
 ## How it works
 
@@ -239,7 +241,7 @@ Smoke test (`npm run smoke`, 176 rtl expressions from the two sample files): **1
 src/            library (ESM JavaScript + .d.ts)
 src/legacy/     latex-svg converter, ported (SVG transforms; for comparison)
 bin/latex-hw.js CLI
-fonts/          Caveat Math and Amiri: TTFs + Tegaki stroke data (OFL-1.1)
+fonts/          Caveat Math and Amiri (handwriting) plus Libertinus (printed mode); OFL-1.1
 samples/        arabic-samples.txt, gpt-samples.txt, test.json (from latex-svg)
 examples/       rendered targets: .svg, .json, .png, .order.png, GIF/MP4 of rtl-quadratic, rtl-relations, rtl-discriminant, smoke-report.json
 demo/           animation demo page

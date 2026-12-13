@@ -5,7 +5,7 @@
 // In rtl, `G` mirrors the whole layout; glyphs not in keepMirroredCharacters
 // are pre-flipped around their own centre so they read normally (latex-svg rule).
 
-import { apply, emptyBox, addPoint, parsePath, polylineLength, sizeOf } from './geom.js';
+import { apply, emptyBox, addPoint, parsePath, pathCommands, polylineLength, sizeOf } from './geom.js';
 import { plainChar, classifyStretchy, PIECE_RANGE, DELIMITER_CODES, ALIASES } from './chars.js';
 import { rtlGlyphPolicy } from './mirror-set.js';
 import { isLatinText, latinRunLayout } from './metrics.js';
@@ -30,7 +30,7 @@ function caveatInk(glyph) {
 }
 
 export function createStrokeBuilder(ctx) {
-  const { latin, arabicShaper, arabic, rtl, viewBox, pen, warn, opts, usesCaveat } = ctx;
+  const { latin, arabicShaper, arabic, rtl, viewBox, pen, warn, opts, usesCaveat, latinOutline, hasLatinFont, printFont } = ctx;
   const caveatEm = usesCaveat ?? (() => false);
   const mirrorAxis = 2 * viewBox.x + viewBox.w;
   const G = rtl ? (x, y) => [mirrorAxis - x, y] : (x, y) => [x, y];
@@ -70,8 +70,85 @@ export function createStrokeBuilder(ctx) {
     return { ch, policy, drawCh, cav, aliasFit, big, em, cx, texCx, texCy: (tb.y0 + tb.y1) / 2 };
   }
 
+  /** Font outline (y-up) mapped into the root frame. `cmds` stay curved; `pts` is the ink box. */
+  function placeOutline(d, mapPoint) {
+    const cmds = pathCommands(d).map((cmd) => ({ op: cmd.op, p: cmd.p.map(([x, y]) => mapPoint(x, y)) }));
+    const pts = [];
+    for (const cmd of cmds) for (const p of cmd.p) pts.push(p);
+    return { cmds, pts };
+  }
+
+  function fillFrom(base, d, mapPoint) {
+    if (!d) return null;
+    const { cmds, pts } = placeOutline(d, mapPoint);
+    if (!pts.length) return null;
+    return { ...base, fill: true, cmds, pts, w: 0, dur: 0, gap: 0, priority: base.priority ?? 0, smooth: false };
+  }
+
+  const ITALIC_VARIANTS = new Set(['I', 'MI', 'BI', 'SSI', 'SSBI']);
+
+  /**
+   * Printed glyph. Libertinus: text size from the glyph origin (italic variables,
+   * upright operators and digits), size variants fitted to the TeX box.
+   * Caveat is the fallback when Libertinus has no contour.
+   * Returns null when nothing can be filled, so the pen path can stand in.
+   */
+  function glyphPrint(leaf) {
+    const place = placement(leaf);
+    const { ch, policy, drawCh } = place;
+    const alias = ALIASES.get(leaf.code);
+    const big = LARGE_VARIANTS.has(leaf.variant);
+    const wantItalic = !big && ITALIC_VARIANTS.has(leaf.variant);
+    const printed = printFont && (printFont.glyph(drawCh, wantItalic) || (alias ? printFont.glyph(alias, false) : null) || printFont.glyph(ch, wantItalic));
+    const fallback = !printed && hasLatinFont ? (latinOutline(drawCh) || (alias ? latinOutline(alias) : null) || latinOutline(ch)) : null;
+    const rec = printed || fallback;
+    if (!rec) {
+      if (!printFont && !hasLatinFont) warn('no-print-font', 'No Libertinus font loaded; printed math fell back to pen strokes.');
+      return null;
+    }
+    const keep = policy.keep;
+    const mirrored = rtl && (keep || drawCh !== ch);
+    const flip = rtl && !keep;
+    const k = opts.latinScale;
+    const tb = leaf.inkLocal;
+    const ow = rec.x1 - rec.x0;
+    const oh = rec.y1 - rec.y0;
+    const ccx = (rec.x0 + rec.x1) / 2;
+    const ccy = (rec.y0 + rec.y1) / 2;
+    let localOf;
+    let cx;
+    // Libertinus text size sits on its own origin, matching the advance just
+    // given to MathJax. Size variants and the Caveat fallback fit the TeX box.
+    if ((printed && !big) || place.em) {
+      const scale = k * (1000 / (rec.upem || 1000));
+      cx = ccx * scale;
+      localOf = (x, y) => [x * scale, y * scale];
+    } else {
+      let kx = Math.max(0.3, (tb.y1 - tb.y0) / Math.max(oh, 1));
+      const ky = kx;
+      if (DELIMITER_CODES.has(leaf.code)) kx = Math.min(kx, Math.max(0.3, (tb.x1 - tb.x0) / Math.max(ow, 1)) * 1.1);
+      cx = place.cx;
+      localOf = (x, y) => [place.texCx + (x - ccx) * kx, place.texCy + (y - ccy) * ky];
+    }
+    const mapPoint = (x, y) => {
+      let [X, Y] = localOf(x, y);
+      if (flip) X = 2 * cx - X;
+      return G(...apply(leaf.M, X, Y));
+    };
+    const stroke = fillFrom({
+      source: 'glyph', char: ch, font: 'latin', mirrored, node: nodeName(leaf.chain),
+      ...(drawCh !== ch ? { glyphId: drawCh } : {}),
+    }, rec.d, mapPoint);
+    if (!stroke) return null;
+    return { kind: 'glyph', strokes: [stroke], box: bboxOfStrokes([stroke]) };
+  }
+
   /** Strokes of a TeX glyph (<use>) from Caveat Math, or the outline fallback. */
   function glyphUnit(leaf) {
+    if (opts.style === 'print') {
+      const printed = glyphPrint(leaf);
+      if (printed) return printed;
+    }
     const place = placement(leaf);
     const { ch, policy, drawCh, cav } = place;
     const keep = policy.keep;
@@ -169,8 +246,87 @@ export function createStrokeBuilder(ctx) {
     return { kind: 'text', strokes, box: bboxOfStrokes(strokes) };
   }
 
+  /** Printed \\text{}: filled Caveat (Latin, left to right) or Amiri (shaped Arabic). */
+  function textPrint(leaf) {
+    const node = nodeName(leaf.chain);
+    const chars = [...leaf.text];
+    const hasArabic = chars.some((c) => /[\u0600-\u06FF]/u.test(c));
+    const hasLatin = chars.some((c) => /[A-Za-z]/.test(c));
+    if (hasArabic && hasLatin) warn('mixed-script-text', `\\text{${leaf.text}} mixes Arabic and Latin; one script per \\text{} is supported.`, leaf.text);
+    if (isLatinText(leaf.text)) {
+      if (!printFont && (!hasLatinFont || !chars.some((c) => latinOutline(c)))) {
+        warn('no-print-font', 'No Libertinus font loaded; printed Latin text fell back to pen strokes.', leaf.text);
+        return null;
+      }
+      const run = printFont
+        ? printFont.layout(leaf.text)
+        : latinRunLayout(leaf.text, latin.glyphData, latin.unitsPerEm || 1000);
+      const upem = printFont ? printFont.upem : (latin.unitsPerEm || 1000);
+      const k = (leaf.fontSize / upem) * opts.latinScale;
+      const adv = run.advance * k;
+      const toRoot = (X, Y) => G(...apply(leaf.M, rtl ? adv - X : X, Y));
+      const strokes = [];
+      for (const item of run.glyphs) {
+        if (item.space) continue;
+        const rec = printFont ? item.rec : latinOutline(item.char);
+        if (!rec) {
+          warn('missing-glyph', `"${item.char}" is not in the print font; nothing drawn for it.`, item.char);
+          continue;
+        }
+        const stroke = fillFrom(
+          { source: 'glyph', char: item.char, font: 'latin', mirrored: false, node },
+          rec.d,
+          (x, y) => toRoot((item.x + x) * k, -y * k),
+        );
+        if (stroke) strokes.push(stroke);
+      }
+      return { kind: 'text', strokes, box: strokes.length ? bboxOfStrokes(strokes) : leaf.box };
+    }
+    if (!arabicShaper) {
+      warn('no-arabic-font', `No Arabic font loaded; "${leaf.text}" skipped.`, leaf.text);
+      return { kind: 'text', strokes: [], box: leaf.box };
+    }
+    const s = (leaf.fontSize / arabicShaper.upem) * opts.arabicScale;
+    const shaped = arabicShaper.shapeRun(leaf.text);
+    const adv = shaped.advance * s;
+    const toRoot = (X, Y) => G(...apply(leaf.M, rtl ? adv - X : X, Y));
+    const strokes = [];
+    for (const g of shaped.glyphs) {
+      if (g.kind === 'space') continue;
+      const base = { source: 'glyph', char: g.char, font: 'arabic', glyphId: g.gid, mirrored: false, node };
+      if (g.kind === 'glyph') {
+        const stroke = fillFrom(base, arabicShaper.glyphPath(g.gid), (x, y) => toRoot((g.x + x) * s, (-y - g.y) * s));
+        if (stroke) strokes.push(stroke);
+        else warn('missing-glyph', `"${g.char}" has no Amiri outline; nothing drawn for it.`, g.char);
+      } else if (g.kind === 'missing') {
+        const rec = (printFont && printFont.glyph(g.char, false)) || (hasLatinFont ? latinOutline(g.char) : null);
+        if (rec) {
+          const ccx = (rec.x0 + rec.x1) / 2;
+          const scaleK = opts.latinScale / opts.arabicScale;
+          const slotC = g.x + g.ax / 2;
+          const stroke = fillFrom(
+            { ...base, font: 'latin', glyphId: undefined },
+            rec.d,
+            (x, y) => toRoot((slotC + (x - ccx) * scaleK) * s, (-y * scaleK - g.y) * s),
+          );
+          if (stroke) strokes.push(stroke);
+        } else if (g.outline) {
+          const stroke = fillFrom(base, g.outline, (x, y) => toRoot((g.x + x) * s, (-y - g.y) * s));
+          if (stroke) strokes.push(stroke);
+        } else {
+          warn('missing-glyph', `"${g.char}" is in neither Amiri font; nothing drawn for it.`, g.char);
+        }
+      }
+    }
+    return { kind: 'text', strokes, box: strokes.length ? bboxOfStrokes(strokes) : leaf.box };
+  }
+
   /** An Arabic (or other non-TeX) text run, shaped with harfbuzzjs + Amiri. */
   function textUnit(leaf) {
+    if (opts.style === 'print') {
+      const printed = textPrint(leaf);
+      if (printed) return printed;
+    }
     const node = nodeName(leaf.chain);
     const sigma = sizeOf(leaf.M);
     const w = penFor(sigma);
@@ -261,8 +417,24 @@ export function createStrokeBuilder(ctx) {
   }
 
 
+  /** A fraction bar or rule as the rectangle MathJax laid out (straight, filled). */
+  function ruleFill(leaf) {
+    const b = leaf.box;
+    const corners = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].map(([x, y]) => G(x, y));
+    const cmds = [
+      { op: 'M', p: [corners[0]] },
+      { op: 'L', p: [corners[1]] },
+      { op: 'L', p: [corners[2]] },
+      { op: 'L', p: [corners[3]] },
+      { op: 'Z', p: [] },
+    ];
+    const stroke = { fill: true, cmds, pts: corners, source: 'rule', mirrored: rtl, node: nodeName(leaf.chain), w: 0, dur: 0, gap: 0, priority: 0, smooth: false };
+    return { kind: 'rule', strokes: [stroke], box: bboxOfStrokes([stroke]) };
+  }
+
   /** A rule (fraction bar, overline, \hline): one pen line along its long axis. */
   function ruleUnit(leaf, sigma = 1) {
+    if (opts.style === 'print') return ruleFill(leaf);
     const b = leaf.box;
     const w = Math.min(penFor(sigma), Math.max(b.y1 - b.y0, b.x1 - b.x0));
     const horizontal = b.x1 - b.x0 >= b.y1 - b.y0;

@@ -24,7 +24,14 @@ export function loadDefaultFonts() {
         features: ['ccmp', 'dnom', 'fina', 'init', 'liga', 'locl', 'medi', 'numr', 'pnum', 'rlig'],
       },
     },
-    fontData: { arabic: bytes('../fonts/amiri/amiri-8c2d3b63.ttf'), arabicFull: bytes('../fonts/amiri/Amiri-Regular.ttf') },
+    fontData: {
+      latin: bytes('../fonts/caveat-math/CaveatMath-Regular.ttf'),
+      arabic: bytes('../fonts/amiri/amiri-8c2d3b63.ttf'),
+      arabicFull: bytes('../fonts/amiri/Amiri-Regular.ttf'),
+      libertinusMath: bytes('../fonts/libertinus/LibertinusMath-Regular.otf'),
+      libertinusRoman: bytes('../fonts/libertinus/LibertinusSerif-Regular.otf'),
+      libertinusItalic: bytes('../fonts/libertinus/LibertinusSerif-Italic.otf'),
+    },
   };
 }
 

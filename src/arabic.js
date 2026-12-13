@@ -33,6 +33,15 @@ export function createArabicShaper({ font, fullFont, bundle }) {
     .filter(Boolean);
   const byId = bundle.glyphDataById ?? {};
   const cache = new Map();
+  const pathCache = new Map();
+  // Printed text uses the font contour for a shaped glyph id (joined forms included).
+  function glyphPath(gid) {
+    const key = String(gid);
+    if (pathCache.has(key)) return pathCache.get(key);
+    const d = main.font.glyphToPath(Number(key)) || '';
+    pathCache.set(key, d);
+    return d;
+  }
 
   const run = (f, text, ltr = false) => {
     const buffer = new HbBuffer();
@@ -105,6 +114,7 @@ export function createArabicShaper({ font, fullFont, bundle }) {
   return {
     upem: main.upem,
     shapeRun,
+    glyphPath,
     advance: (text) => shapeRun(text).advance,
     covers: (cp) => main.cmap.has(cp) || (full?.cmap.has(cp) ?? false),
   };

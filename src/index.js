@@ -3,7 +3,7 @@
 // glyph / geometry strokes -> writing order + timing -> SVG + JSON.
 
 import { getMathJax, mathJaxFont, setTextMeasurer, stripDelimiters } from './mathjax.js';
-import { applyCaveatMetrics, caveatMetrics, isLatinText, latinRunLayout, layoutUsesCaveat } from './metrics.js';
+import { applyCaveatMetrics, applyPrintMetrics, caveatMetrics, isLatinText, latinRunLayout, layoutUsesCaveat } from './metrics.js';
 import { flatten } from './flatten.js';
 import { createStrokeBuilder } from './strokes.js';
 import { orderUnits } from './order.js';
@@ -12,6 +12,7 @@ import { translateOperators, DEFAULT_DICTIONARY, parseDictionary } from './dicti
 import { autoWrapArabic } from './autowrap.js';
 import { emitSvg } from './svg.js';
 import { elementList } from './elements.js';
+import { createLatinOutlines, createPrintFont } from './outlines.js';
 
 export { keepMirroredCharacters, mirroredRelations, relationPairs, rtlStrokeDirection, rtlGlyphPolicy } from './mirror-set.js';
 export { translateOperators, parseDictionary, DEFAULT_DICTIONARY } from './dictionary.js';
@@ -21,6 +22,8 @@ export { synthShape } from './strokes.js';
 
 const DEFAULTS = {
   dir: 'ltr',
+  // 'hand': ordered pen strokes. 'print': filled Caveat/Amiri outlines, no timing.
+  style: 'hand',
   display: undefined,
   fontSize: 48,
   scale: 1,
@@ -51,7 +54,7 @@ function meanBundleWidth(glyphData, chars = 'abcdexyz0123456789+=') {
 /**
  * @param {object} init
  * @param {object} init.fonts  { latin: TegakiBundle-like ({ glyphData }), arabic?: ({ glyphDataById, features }) }
- * @param {object} [init.fontData] { arabic: ArrayBuffer (subset TTF for the bundle ids), arabicFull?: ArrayBuffer }
+ * @param {object} [init.fontData] { latin?: ArrayBuffer (Caveat Math TTF), libertinusMath?: ArrayBuffer, libertinusRoman?: ArrayBuffer, libertinusItalic?: ArrayBuffer (style:'print'), arabic: ArrayBuffer (subset TTF for the bundle ids), arabicFull?: ArrayBuffer }
  */
 export async function createRenderer(init = {}) {
   const latin = init.fonts?.latin;
@@ -65,9 +68,23 @@ export async function createRenderer(init = {}) {
   const metrics = caveatMetrics(latin.glyphData, latin.unitsPerEm || 1000);
   const latinPen = meanBundleWidth(latin.glyphData);
   const dictionary = init.dictionary ? (typeof init.dictionary === 'string' ? parseDictionary(init.dictionary) : init.dictionary) : DEFAULT_DICTIONARY;
+  let latinOutlines = null;
+  const latinOutline = (ch) => {
+    if (!init.fontData?.latin) return null;
+    latinOutlines ??= createLatinOutlines(init.fontData.latin);
+    return latinOutlines(ch);
+  };
+  let printFont = null;
+  const getPrintFont = () => {
+    const fd = init.fontData;
+    if (!fd?.libertinusMath || !fd?.libertinusRoman || !fd?.libertinusItalic) return null;
+    printFont ??= createPrintFont({ math: fd.libertinusMath, roman: fd.libertinusRoman, italic: fd.libertinusItalic });
+    return printFont;
+  };
 
   function prepare(latex, options) {
     const opts = { ...DEFAULTS, ...options };
+    if (opts.style === 'printed') opts.style = 'print';
     const warnings = [];
     const seen = new Set();
     const warn = (code, message, char) => {
@@ -87,9 +104,11 @@ export async function createRenderer(init = {}) {
     if (opts.autoWrapArabic) expression = autoWrapArabic(expression);
     if (rtl && opts.translateOperators) expression = translateOperators(expression, dictionary);
 
+    const faces = opts.style === 'print' ? getPrintFont() : null;
     const measure = (text, fontSize) => {
-      // A Latin word is measured with Caveat, the same advances the strokes use.
+      // A Latin word is measured with the face that will draw it.
       if (isLatinText(text)) {
+        if (faces) return faces.layout(text).advance * (fontSize / faces.upem) * opts.latinScale;
         const upem = latin.unitsPerEm || 1000;
         return latinRunLayout(text, latin.glyphData, upem).advance * (fontSize / upem) * opts.latinScale;
       }
@@ -97,8 +116,9 @@ export async function createRenderer(init = {}) {
       return arabicShaper.advance(text) * (fontSize / arabicShaper.upem) * opts.arabicScale;
     };
     setTextMeasurer(measure);
-    // Text-size Latin/Greek/symbol advances follow Caveat. Size variants stay TeX.
-    applyCaveatMetrics(mathJaxFont(), metrics, opts.latinScale);
+    // Text-size advances follow the face being drawn. Size variants stay TeX.
+    if (faces) applyPrintMetrics(mathJaxFont(), (ch, italic) => faces.metric(ch, italic), opts.latinScale);
+    else applyCaveatMetrics(mathJaxFont(), metrics, opts.latinScale);
     const usesCaveat = (code, variant) => layoutUsesCaveat(mathJaxFont(), metrics, code, variant, opts.latinScale);
     let svgNode;
     try {
@@ -111,7 +131,7 @@ export async function createRenderer(init = {}) {
     }
     const flat = flatten(mj.adaptor, svgNode, { measure });
     const pen = latinPen * opts.latinScale * opts.penScale;
-    const builder = createStrokeBuilder({ latin, arabic, arabicShaper, rtl, viewBox: flat.viewBox, pen, warn, opts, usesCaveat });
+    const builder = createStrokeBuilder({ latin, arabic, arabicShaper, rtl, viewBox: flat.viewBox, pen, warn, opts, usesCaveat, latinOutline, hasLatinFont: !!init.fontData?.latin, printFont: faces });
     return { opts, rtl, flat, builder, pen, warn, warnings, expression };
   }
 

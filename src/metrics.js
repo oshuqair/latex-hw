@@ -139,6 +139,51 @@ function slotsFor(font) {
   return list;
 }
 
+// TeX's original widths, captured before the first patch. Every render restores
+// them and then applies one face, so a printed render cannot leak into the next
+// handwriting render (the font object is a singleton).
+let texBaseline = null;
+function restoreTexMetrics(font) {
+  if (!texBaseline) {
+    texBaseline = [];
+    const seen = new Set();
+    for (const name of Object.keys(font.variant)) {
+      const chars = font.variant[name]?.chars;
+      if (!chars) continue;
+      for (const code of codesOf(chars)) {
+        const data = chars[code];
+        if (!data || typeof data[2] !== 'number' || seen.has(data)) continue;
+        seen.add(data);
+        texBaseline.push({
+          data,
+          h: data[0], d: data[1], w: data[2],
+          ic: typeof data[3]?.ic === 'number' ? data[3].ic : undefined,
+          sk: typeof data[3]?.sk === 'number' ? data[3].sk : undefined,
+        });
+      }
+    }
+  }
+  for (const s of texBaseline) {
+    s.data[0] = s.h;
+    s.data[1] = s.d;
+    s.data[2] = s.w;
+    if (s.ic !== undefined || s.sk !== undefined) {
+      if (!s.data[3]) s.data[3] = {};
+      if (s.ic !== undefined) s.data[3].ic = s.ic;
+      if (s.sk !== undefined) s.data[3].sk = s.sk;
+    }
+  }
+}
+
+function writeMetric(data, m, s) {
+  data[0] = r4(m.h * s);
+  data[1] = r4(m.d * s);
+  data[2] = r4(m.w * s);
+  if (!data[3]) data[3] = {};
+  data[3].ic = r4((m.ic ?? 0) * s);
+  data[3].sk = r4((m.sk ?? 0) * s);
+}
+
 /**
  * Overwrite text-size char metrics with Caveat's. Called before every convert
  * because latinScale is per render and the MathJax font is a singleton.
@@ -146,15 +191,40 @@ function slotsFor(font) {
  */
 export function applyCaveatMetrics(font, metrics, scale) {
   const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  restoreTexMetrics(font);
   for (const { data, ch } of slotsFor(font)) {
     const m = metrics.get(ch);
     if (!m) continue;
-    data[0] = r4(m.h * s);
-    data[1] = r4(m.d * s);
-    data[2] = r4(m.w * s);
-    if (!data[3]) data[3] = {};
-    data[3].ic = r4(m.ic * s);
-    data[3].sk = r4(m.sk * s);
+    writeMetric(data, m, s);
+  }
+}
+
+/**
+ * Text-size metrics from Libertinus for `style: 'print'`. Italic variants get
+ * the math-italic glyph; upright variants get the roman math glyph. Size
+ * variants stay TeX so large operators keep their display boxes.
+ * `glyph(ch, italic)` returns `{ w, h, d, ic, sk }` in ems, or null.
+ */
+export function applyPrintMetrics(font, glyph, scale) {
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  restoreTexMetrics(font);
+  for (const name of Object.keys(font.variant)) {
+    if (SKIP_VARIANTS.has(name)) continue;
+    const chars = font.variant[name]?.chars;
+    if (!chars) continue;
+    const italic = /italic|mathit/i.test(name);
+    for (const code of codesOf(chars)) {
+      if (SKIP_CODES.has(code) || PIECE_RANGE(code)) continue;
+      const data = chars[code];
+      if (!data || typeof data[2] !== 'number' || !(data[2] > 0)) continue;
+      const opt = data[3];
+      if (opt?.c || opt?.unknown || opt?.smp != null) continue;
+      const ch = plainChar(code);
+      if (!ch) continue;
+      const m = glyph(ch, italic);
+      if (!m) continue;
+      writeMetric(data, m, s);
+    }
   }
 }
 

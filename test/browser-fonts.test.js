@@ -8,6 +8,10 @@ import { loadFonts } from '../src/browser.js';
 
 const SHIPPED = [
   '../fonts/caveat-math/glyphData.json',
+  '../fonts/caveat-math/CaveatMath-Regular.ttf',
+  '../fonts/libertinus/LibertinusMath-Regular.otf',
+  '../fonts/libertinus/LibertinusSerif-Regular.otf',
+  '../fonts/libertinus/LibertinusSerif-Italic.otf',
   '../fonts/amiri/glyphData.json',
   '../fonts/amiri/glyphDataById.json',
   '../fonts/amiri/amiri-8c2d3b63.ttf',

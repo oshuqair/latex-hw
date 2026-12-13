@@ -249,6 +249,60 @@ test('letter spacing follows Caveat advances, not TeX italic widths', async () =
   assert.deepEqual(againDx, ms.map((e) => e.matrix[4]));
 });
 
+test('printed style is filled outlines with no timing, and handwriting is unchanged', async () => {
+  const hand = await render('\\frac{a+b}{2} = \\sqrt{x^2+1}');
+  assert.equal(hand.svg, (await render('\\frac{a+b}{2} = \\sqrt{x^2+1}', { style: 'hand' })).svg);
+  assert.ok(hand.svg.includes('hw-stroke'));
+  const a = await render('\\frac{a+b}{2} = \\sqrt{x^2+1}', { style: 'print' });
+  const b = await render('\\frac{a+b}{2} = \\sqrt{x^2+1}', { style: 'printed' });
+  assert.equal(a.svg, b.svg);
+  assert.notEqual(a.svg, hand.svg);
+  assert.equal(a.warnings.length, 0);
+  assert.equal(a.totalDuration, 0);
+  assert.ok(a.strokes.every((s) => s.duration === 0 && s.start === 0));
+  assert.equal(a.svg.includes('hw-stroke'), false);
+  assert.equal(a.svg.includes('data-dur'), false);
+  assert.equal(a.svg.includes('data-start'), false);
+  assert.ok(a.svg.includes('data-style="print"'));
+  assert.ok(a.svg.includes('class="hw-print"'));
+  assert.ok(/[QC]/.test(a.svg), 'glyph outlines keep their curves');
+  const bar = a.strokes.find((s) => s.source === 'rule');
+  assert.ok(bar && bar.d.endsWith('Z') && bar.width === 0);
+  const radical = a.strokes.find((s) => s.source === 'radical');
+  assert.ok(radical && radical.width > 0 && radical.duration === 0);
+  const letter = a.strokes.find((s) => s.char === 'a');
+  assert.equal(letter.font, 'latin');
+  assert.equal(letter.width, 0);
+  // Libertinus math-italic x advances 460; latinScale 1.2 maps that to 552.
+  const xx = await layout('xx', { style: 'print' });
+  const xs = xx.elements.filter((e) => e.char === 'x');
+  assert.equal(xs.length, 2);
+  assert.ok(Math.abs((xs[1].matrix[4] - xs[0].matrix[4]) - 552) < 1, `italic x dx=${xs[1].matrix[4] - xs[0].matrix[4]}`);
+  const handXx = await layout('xx');
+  const handDx = handXx.elements.filter((e) => e.char === 'x');
+  assert.notEqual(handDx[1].matrix[4] - handDx[0].matrix[4], xs[1].matrix[4] - xs[0].matrix[4]);
+});
+
+test('printed arabic uses Amiri, digits stay as written, and rtl relations use the partner glyph', async () => {
+  const r = await render('\\text{س} < \\text{٥} + 5', { dir: 'rtl', style: 'print' });
+  assert.equal(r.warnings.length, 0);
+  assert.equal(r.totalDuration, 0);
+  const seen = r.strokes.filter((s) => s.char === 'س');
+  assert.ok(seen.length && seen.every((s) => s.font === 'arabic'));
+  assert.ok(r.strokes.filter((s) => s.char === '٥').every((s) => s.font === 'arabic'));
+  const western = r.strokes.filter((s) => s.char === '5');
+  assert.ok(western.length && western.every((s) => s.font === 'latin'));
+  assert.ok(centerX(seen[0]) > centerX(western[0]));
+  const lt = r.strokes.find((s) => s.char === '<');
+  assert.equal(lt.glyphId, '>');
+  assert.equal(lt.mirrored, true);
+  const word = await render('\\text{He}', { style: 'print' });
+  assert.equal(word.warnings.length, 0);
+  assert.ok(centerX(word.strokes.find((s) => s.char === 'H')) < centerX(word.strokes.find((s) => s.char === 'e')));
+  const again = await render('\\text{س} < \\text{٥} + 5', { dir: 'rtl', style: 'print' });
+  assert.equal(again.svg, r.svg);
+});
+
 test('element list has glyphs, rules, stretchy parts and text runs with matrices', async () => {
   const l = await layout('\\left( \\begin{matrix} a \\\\ b \\\\ c \\end{matrix} \\right) \\frac{\\text{س}}{2}', { dir: 'rtl' });
   const kinds = new Set(l.elements.map((e) => e.kind));

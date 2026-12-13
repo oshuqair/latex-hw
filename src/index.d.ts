@@ -13,8 +13,10 @@ export interface TegakiBundleLike {
 
 export interface RendererInit {
   fonts: { latin: TegakiBundleLike; arabic?: TegakiBundleLike };
-  /** TTF bytes for harfbuzzjs: `arabic` = the subset the bundle's glyph ids refer to; `arabicFull` = full Amiri for missing characters. */
-  fontData?: { arabic?: ArrayBuffer; arabicFull?: ArrayBuffer };
+  /** Font bytes for harfbuzzjs. `latin` is Caveat Math (handwriting, and the print fallback).
+   *  `libertinusMath` / `libertinusRoman` / `libertinusItalic` are Libertinus, used by `style: 'print'`.
+   *  `arabic` is the subset the bundle's glyph ids refer to; `arabicFull` is full Amiri for characters the subset lacks. */
+  fontData?: { latin?: ArrayBuffer; libertinusMath?: ArrayBuffer; libertinusRoman?: ArrayBuffer; libertinusItalic?: ArrayBuffer; arabic?: ArrayBuffer; arabicFull?: ArrayBuffer };
   /** Operator dictionary: `name -> word` markdown, or [english, arabic][] pairs. */
   dictionary?: string | [string, string][];
 }
@@ -22,6 +24,11 @@ export interface RendererInit {
 export interface RenderOptions {
   /** Reading direction; 'rtl' runs the mirroring pass. Default 'ltr'. */
   dir?: Dir;
+  /** 'hand' (default): one path per pen stroke, with timing for the caller to animate.
+   *  'print' (or 'printed'): filled Libertinus outlines (italic variables, upright operators
+   *  and digits; Amiri for Arabic). Rules are straight rectangles. Radicals and stretchy
+   *  delimiters are drawn in full. No stroke timing — nothing to animate. */
+  style?: 'hand' | 'print' | 'printed';
   /** Display style (default true, or from $$…$$ / \[…\]). */
   display?: boolean;
   /** px per em (default 48). */
@@ -79,7 +86,8 @@ export interface StrokeInfo {
 export interface Warning { code: string; message: string; char?: string }
 
 export interface RenderResult {
-  /** Static SVG: one <path class="hw-stroke"> per stroke, in writing order, with data-* attributes. */
+  /** Static SVG. `style: 'hand'`: one <path class="hw-stroke"> per pen stroke, in writing order.
+   *  `style: 'print'`: filled outlines (`class="hw-print"`, `data-style="print"`), no timing attributes. */
   svg: string;
   strokes: StrokeInfo[];
   width: number;

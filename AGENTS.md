@@ -27,10 +27,10 @@ It reuses, rather than rewrites: **MathJax 3.2.2** (layout), the owner's **latex
 | Topic | Decision |
 |---|---|
 | Runtime | Browser **and** Node (>= 20; CI runs 20, 22, 24), same code, ESM |
-| Output | Static SVG of ordered stroke paths + JSON; **no animation in the library** ("I animate them myself") |
+| Output | Static SVG of ordered stroke paths + JSON; **no animation in the library** ("I animate them myself"). `style:'print'` is filled Libertinus (Latin, Greek, digits, symbols) and Amiri (Arabic), straight rules, no timing |
 | API | `render(latex, { dir, display, scale, … })` → `{ svg, strokes, warnings }`; **direction is an input** |
 | Determinism | "Same input always gives identical strokes" — byte-identical SVG, and browser == Node bytes |
-| Fonts | **Two fonts only**: Amiri for Arabic, Caveat Math for Latin, Greek, digits 0–9 and all math symbols |
+| Fonts | Handwriting: **Amiri** (Arabic) and **Caveat Math** (Latin, Greek, digits, symbols) only. Printed mode adds **Libertinus Math** and **Libertinus Serif** (regular + italic) for those same characters; Arabic stays Amiri |
 | Arabic input | `\text{س}` works. Bare Arabic is wrapped (`autoWrapArabic`, default on): one letter is a variable (`س^2` → `\text{س}^2`); two adjacent letters stay two variables (`أج` → `\text{أ}\text{ج}`, so write `\text{كح}` for a two-letter name); three or more letters are one word. `لا` stays one ligature |
 | Digits | **Kept exactly as written**: 0–9 drawn with Caveat Math, ٠–٩ with Amiri; never converted |
 | Scope | School math first (fractions, roots, scripts, ∑ ∫ lim, brackets, matrices, cases, arrows) |
@@ -63,11 +63,11 @@ latex ─► preprocess ─► MathJax TeX→SVG ─► flatten ─► rtl mirro
 | chars | `src/chars.js` | math-alphanumeric → plain char, stretchy classification, piece ranges, aliases (U+20D7 → →) |
 | order | `src/order.js` | writing-order rules (§4) |
 | element list | `src/elements.js` | `layout()` output: glyph / text-run / rule / stretchy with final boxes and matrices |
-| emit | `src/svg.js` | px conversion, margin, timing, 2-decimal numbers, `data-*` attributes |
+| emit | `src/svg.js` | px conversion, margin, timing, 2-decimal numbers, `data-*` attributes. `style:'print'` skips timing and fills Libertinus outlines (`src/outlines.js`; Amiri `glyphPath` for Arabic) |
 | geometry | `src/geom.js` | affine math, path parsing/flattening, Catmull-Rom smoothing |
 | types | `src/index.d.ts`, `node.d.ts`, `browser.d.ts` | public API types — keep in sync with the code |
 | legacy | `src/legacy/` | latex-svg converter (SVG-transform output) kept for comparison; only `text-measure.js` was rewritten (harfbuzzjs) |
-| CLI | `bin/latex-hw.js` | `--dir -o -j --layout -f -i -s --scale --color --no-mirror-relations --no-translate --no-auto-wrap` |
+| CLI | `bin/latex-hw.js` | `--dir -o -j --layout -f -i -s --scale --color --print --no-mirror-relations --no-translate --no-auto-wrap` |
 
 Coordinates inside the pipeline: MathJax root units (1000 per em, y down). Caveat/Amiri bundle points are
 font units, baseline origin, y down. In rtl, `G(x) = 2·vb.x + vb.w − x` mirrors the whole layout.
@@ -198,7 +198,7 @@ Everything needed is in the repo (`/workspace/caveat-math` on the original box i
 - Plain ESM JavaScript + hand-written `.d.ts`; no build step for Node. Keep dependencies minimal
   (`mathjax-full` pinned 3.2.2, `harfbuzzjs` 1.6.2; `esbuild` dev only).
 - Warnings, not silence: anything not drawn by hand must produce a warning (`fallback-glyph`,
-  `missing-glyph`, `stretchy-fallback`, `mixed-script-text`, `tex-error`, `no-arabic-font`).
+  `missing-glyph`, `stretchy-fallback`, `mixed-script-text`, `tex-error`, `no-arabic-font`, `no-print-font`).
 - Commits: local, small, imperative summary prefixed by area or phase, e.g. `Arabic: draw hamza after the
   letter body`, `Phase 2 start: …`. Regenerated examples go in the same commit as the change that caused them.
   Don't push unless the owner asks.
