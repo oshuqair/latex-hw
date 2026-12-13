@@ -168,7 +168,7 @@ for (const p of svg.querySelectorAll('path.hw-stroke')) {
 npm run build:browser && npm run demo     # http://localhost:8787/demo/
 ```
 
-Pick an example, load any output SVG, or type LaTeX and render it in the browser. Handwriting
+Pick an example, load any output SVG, or type LaTeX and render it in the browser. Size sets `fontSize` (px per em, default 48). Handwriting
 animates the strokes with `stroke-dashoffset` (the demo is the only place with animation).
 Printed draws the same expression in Libertinus (Amiri for Arabic) and does not animate.
 

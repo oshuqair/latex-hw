@@ -10,7 +10,7 @@
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
   textarea { width: 100%; max-width: 900px; height: 64px; font: 14px ui-monospace, monospace; }
   #stage { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 16px; min-height: 120px; max-width: 1100px; overflow: auto; }
-  #stage svg { max-width: 100%; height: auto; }
+  #stage svg { height: auto; }
   #info { color: #666; font-size: 13px; white-space: pre-wrap; }
   button, select, input { font: inherit; }
   button:disabled, input:disabled { opacity: 0.45; }
@@ -30,6 +30,7 @@
   <label><input type="radio" name="dir" value="rtl"> rtl</label>
   <label><input type="radio" name="style" value="hand" checked> handwriting</label>
   <label><input type="radio" name="style" value="print"> printed</label>
+  <label>Size <input type="range" id="size" min="16" max="144" step="4" value="48"> <span id="sizev"></span></label>
   <button id="render">Render in browser</button>
   <button id="play">Replay</button>
   <label>Speed <input type="range" id="speed" min="0.25" max="4" step="0.25" value="1"> <span id="speedv"></span></label>
@@ -41,6 +42,7 @@
 const stage = document.getElementById('stage');
 const info = document.getElementById('info');
 const speedEl = document.getElementById('speed');
+const sizeEl = document.getElementById('size');
 let animations = [];
 
 // The caller-side animation from the design doc: no library runtime needed.
@@ -65,6 +67,11 @@ function currentStyle() {
   return document.querySelector('input[name=style]:checked').value;
 }
 
+function currentFontSize() {
+  const n = Number(sizeEl.value);
+  return Number.isFinite(n) && n > 0 ? n : 48;
+}
+
 function syncStyle() {
   const printed = currentStyle() === 'print';
   document.getElementById('play').disabled = printed;
@@ -75,14 +82,12 @@ function show(svgText, note = '') {
   stage.innerHTML = svgText;
   const svgEl = stage.querySelector('svg');
   if (!svgEl) return;
-  const w = Number(svgEl.getAttribute('width'));
-  svgEl.setAttribute('width', String(Math.min(1060, w * 1.5)));
-  svgEl.removeAttribute('height');
   const printed = svgEl.dataset.style === 'print';
   const count = svgEl.dataset.strokeCount;
+  const size = `${svgEl.getAttribute('width')}×${svgEl.getAttribute('height')}px`;
   info.textContent = printed
-    ? `printed, ${count} shapes, no animation, dir=${svgEl.dataset.dir}${note ? '\n' + note : ''}`
-    : `${count} strokes, ${svgEl.dataset.totalDuration}s, dir=${svgEl.dataset.dir}${note ? '\n' + note : ''}`;
+    ? `printed, ${count} shapes, no animation, ${size}, dir=${svgEl.dataset.dir}${note ? '\n' + note : ''}`
+    : `${count} strokes, ${svgEl.dataset.totalDuration}s, ${size}, dir=${svgEl.dataset.dir}${note ? '\n' + note : ''}`;
   if (printed) animations.forEach((a) => a.cancel());
   else animate(svgEl);
   document.body.dataset.ready = 'true';
@@ -98,7 +103,7 @@ try {
     const e = list.find((x) => x.name === sel.value);
     document.getElementById('tex').value = e.latex;
     document.querySelector(`input[name=dir][value=${e.dir}]`).checked = true;
-    if (currentStyle() === 'print') { renderLive(); return; }
+    if (currentStyle() === 'print' || currentFontSize() !== 48) { renderLive(); return; }
     show(await (await fetch(`../examples/${e.name}.svg`)).text());
   };
 } catch { sel.innerHTML = '<option>(run npm run examples)</option>'; }
@@ -117,7 +122,7 @@ async function renderLive() {
       renderer = await lib.createBrowserRenderer(new URL('../dist/fonts/', import.meta.url).href);
     }
     const dir = document.querySelector('input[name=dir]:checked').value;
-    const r = renderer.render(document.getElementById('tex').value, { dir, style: currentStyle() });
+    const r = renderer.render(document.getElementById('tex').value, { dir, style: currentStyle(), fontSize: currentFontSize() });
     show(r.svg, r.warnings.map((w) => `warning [${w.code}] ${w.message}`).join('\n'));
   } catch (e) {
     info.textContent = `Could not render in the browser: ${e.message}\n(build it first with: npm run build:browser)`;
@@ -129,12 +134,18 @@ document.getElementById('play').onclick = () => { const s = stage.querySelector(
 speedEl.oninput = () => { document.getElementById('speedv').textContent = `${speedEl.value}×`; };
 speedEl.oninput();
 queueMicrotask(() => speedEl.oninput());
+sizeEl.oninput = () => {
+  document.getElementById('sizev').textContent = `${currentFontSize()}px`;
+  if (stage.querySelector('svg')) renderLive();
+};
 
 const params = new URLSearchParams(location.search);
 if (params.get('tex')) document.getElementById('tex').value = params.get('tex');
 if (params.get('dir')) document.querySelector(`input[name=dir][value=${params.get('dir')}]`).checked = true;
 if (params.get('style') === 'print' || params.get('style') === 'printed') document.querySelector('input[name=style][value=print]').checked = true;
 if (params.get('speed')) speedEl.value = params.get('speed');
+if (params.get('size') || params.get('fontSize')) sizeEl.value = params.get('size') || params.get('fontSize');
+document.getElementById('sizev').textContent = `${currentFontSize()}px`;
 syncStyle();
 if (params.get('tex')) renderLive();
 </script>
